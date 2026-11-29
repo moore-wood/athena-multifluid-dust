@@ -1,1 +1,45 @@
 /shell_configure.sh
+# ==========================
+# Athena++ build files
+# ==========================
+/bin/
+/obj/
+/Makefile
+/configure.log
+
+*.o
+*.so
+*.a
+*.out
+
+# ==========================
+# Athena++ simulation outputs
+# ==========================
+*.athdf
+*.rst
+*.hst
+*.vtk
+*.tab
+*.xdmf
+
+# ==========================
+# Python cache
+# ==========================
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# ==========================
+# Logs and temporary files
+# ==========================
+*.log
+slurm-*
+*.tmp
+*.swp
+
+# ==========================
+# IDE and system files
+# ==========================
+.vscode/
+.idea/
+.DS_Store

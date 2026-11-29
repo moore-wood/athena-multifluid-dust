@@ -376,6 +376,21 @@ void Hydro::CalculateFluxes(AthenaArray<Real> &w, FaceField &b,
   if (!STS_ENABLED)
     AddDiffusionFluxes();
 
+  // Fixed gas mass flux at the physical outer x1 boundary
+  if (use_inflx_x1 &&
+      pmb->pbval->block_bcs[BoundaryFace::outer_x1]
+          == BoundaryFlag::user) {
+
+    const int iface = ie + 1;
+
+    for (int k = ks; k <= ke; ++k) {
+      for (int j = js; j <= je; ++j) {
+        flux[X1DIR](IDN, k, j, iface) =
+            inflx_x1(k, j, 0);
+      }
+    }
+  }
+
   return;
 }
 
