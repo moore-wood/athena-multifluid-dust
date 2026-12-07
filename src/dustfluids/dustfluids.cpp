@@ -74,6 +74,11 @@ DustFluids::DustFluids(MeshBlock *pmb, ParameterInput *pin)  :
 
   int nc1 = pmb->ncells1, nc2 = pmb->ncells2, nc3 = pmb->ncells3;
 
+  // Allocate prescribed dust mass flux array
+inflx_x1.NewAthenaArray(NDUSTFLUIDS, nc3, nc2, 1);
+
+inflx_x1.ZeroClear();
+
   Mesh *pm = pmy_block->pmy_mesh;
   pmb->RegisterMeshBlockData(df_u);
 

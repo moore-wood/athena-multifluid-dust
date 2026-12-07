@@ -22,6 +22,7 @@
 #include "dustfluids_diffusion_cc/cell_center_diffusions.hpp"
 #include "dustfluids_drags/dust_gas_drag.hpp"
 #include "srcterms/dustfluids_srcterms.hpp"
+#include "../bvals/bvals.hpp"
 
 
 // OpenMP header
@@ -374,6 +375,28 @@ void DustFluids::CalculateDustFluidsFluxes(AthenaArray<Real> &prim_df, const int
   if (!STS_ENABLED) {
     AddDiffusionFluxes();
   }
+
+  // Fixed dust mass flux at the physical outer x1 boundary.
+// Apply after Riemann fluxes and dust diffusion fluxes.
+if (use_inflx_x1 &&
+    pmb->pbval->block_bcs[BoundaryFace::outer_x1]
+        == BoundaryFlag::user) {
+
+  const int iface = ie + 1;
+
+  for (int k=ks; k<=ke; ++k) {
+    for (int j=js; j<=je; ++j) {
+
+      for (int n=0; n<NDUSTFLUIDS; ++n) {
+
+        const int rho_id = 4*n;
+
+        df_flux[X1DIR](rho_id,k,j,iface) =
+            inflx_x1(n,k,j,0);
+      }
+    }
+  }
+}
   return;
 }
 

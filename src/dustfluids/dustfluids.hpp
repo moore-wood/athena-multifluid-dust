@@ -53,6 +53,10 @@ class DustFluids {
   AthenaArray<Real> df_w, df_w1, df_w_n;  // time-integrator memory register #3
   AthenaArray<Real> df_flux[3];                    // face-averaged flux vector
 
+  // Prescribed outer x1 dust mass flux
+    AthenaArray<Real> inflx_x1;
+    bool use_inflx_x1 = false;
+
   // storage for mesh refinement, SMR/AMR
   AthenaArray<Real> coarse_df_u_, coarse_df_w_; // coarse df_u and coarse df_w, used in mesh refinement
   int refinement_idx{-1};                             // vector of pointers in MeshRefinement class

@@ -237,6 +237,11 @@ outer_ratio_region, inner_width_damping, outer_width_damping;
 Real mdot_in = 0.0;
 bool fix_outer_mass_flux = false;
 
+// Fixed dust mass inflow rate at outer boundary
+bool fix_outer_dust_mass_flux = false;
+
+Real mdot_dust_in[NDUSTFLUIDS];
+
 Real Logx1(Real x, RegionSize rs);
 
 Real initial_D2G[NDUSTFLUIDS], Stokes_number[NDUSTFLUIDS], Hratio[NDUSTFLUIDS],
@@ -394,6 +399,51 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
       weight_dust[n]   = 1.0/(Stokes_number[n] + (1.0+SQR(initial_D2G[n]))/Stokes_number[n]);
     }
   }
+
+  // Read fixed outer dust mass flux parameters
+fix_outer_dust_mass_flux = pin->GetOrAddBoolean(
+    "problem", "fix_outer_dust_mass_flux", false);
+
+if (fix_outer_dust_mass_flux) {
+
+  if (NDUSTFLUIDS < 1) {
+    throw std::runtime_error(
+        "Fixed dust flux needs at least one dust fluid");
+  }
+
+  if (STS_ENABLED) {
+    throw std::runtime_error(
+        "Fixed dust flux currently requires STS disabled");
+  }
+
+  if (std::strcmp(COORDINATE_SYSTEM, "cylindrical") != 0) {
+    throw std::runtime_error(
+        "Fixed dust flux requires cylindrical coordinates");
+  }
+
+  if (mesh_bcs[BoundaryFace::outer_x1]
+      != GetBoundaryFlag("user")) {
+
+    throw std::runtime_error(
+        "Fixed dust flux requires ox1_bc = user");
+  }
+}
+
+// Read mass inflow rate for each dust species
+for (int n=0; n<NDUSTFLUIDS; ++n) {
+
+  mdot_dust_in[n] = pin->GetOrAddReal(
+      "problem",
+      "mdot_dust_in_" + std::to_string(n+1),
+      initial_D2G[n]*mdot_in);
+
+  if (!std::isfinite(mdot_dust_in[n]) ||
+      mdot_dust_in[n] < 0.0) {
+
+    throw std::runtime_error(
+        "mdot_dust_in must be finite and nonnegative");
+  }
+}
 
   const std::string gas_ic_file =
     pin->GetOrAddString(
@@ -718,6 +768,32 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
       }
     }
   }
+
+  // Initialize fixed outer dust mass flux
+if (NDUSTFLUIDS > 0) {
+
+  pdustfluids->use_inflx_x1 =
+      fix_outer_dust_mass_flux;
+
+  if (fix_outer_dust_mass_flux) {
+
+    const Real r_out = x1max;
+
+    for (int n=0; n<NDUSTFLUIDS; ++n) {
+
+      const Real flux_density =
+          -mdot_dust_in[n] / (TWO_PI*r_out);
+
+      for (int k=ks; k<=ke; ++k) {
+        for (int j=js; j<=je; ++j) {
+
+          pdustfluids->inflx_x1(n,k,j,0) =
+              flux_density;
+        }
+      }
+    }
+  }
+}
 
   return;
 }
@@ -1394,13 +1470,14 @@ void DiskInnerX1(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim, Athe
               Real &dust_vel2_ghost = prim_df(v2_id,  k, j, il-i);
               Real &dust_vel3_ghost = prim_df(v3_id,  k, j, il-i);
 
-              dust_rho_ghost    = DenProfileCyl_dust(rad_ghost, phi_ghost, z_ghost, initial_D2G[dust_id], Hratio[dust_id]);
+              // dust_rho_ghost    = DenProfileCyl_dust(rad_ghost, phi_ghost, z_ghost, initial_D2G[dust_id], Hratio[dust_id]);
               Real vel_dust_r   = weight_dust[dust_id]*pre_diff/(-2.0*rad_ghost*omega_dyn);
               Real vel_dust_phi = VelProfileCyl_dust(rad_ghost, phi_ghost, z_ghost);
               if (pmb->porb->orbital_advection_defined)
                 vel_dust_phi -= vel_K;
-
-              dust_vel1_ghost = vel_dust_r;
+              
+              dust_rho_ghost = prim_df(rho_id,k,j,il);
+              dust_vel1_ghost = prim_df(v1_id, k, j, il);
               dust_vel2_ghost = vel_dust_phi;
               dust_vel3_ghost = 0.0;
             }
@@ -2613,4 +2690,65 @@ void MeshBlock::UserWorkInLoop() {
     FixedDust(this, il, iu, jl, ju, kl, ku, pdustfluids->df_w, pdustfluids->df_u);
 
   return;
+}
+
+
+void MeshBlock::InitUserMeshBlockData(ParameterInput *pin) {
+
+  AllocateUserOutputVariables(2 * (1 + NDUSTFLUIDS));
+
+  // Gas mass flux
+  SetUserOutputVariableName(0, "Fgas_in");
+  SetUserOutputVariableName(1, "Fgas_out");
+
+  // Dust mass flux
+  for (int n = 0; n < NDUSTFLUIDS; ++n) {
+
+    std::string name_in =
+        "Fdust" + std::to_string(n + 1) + "_in";
+
+    std::string name_out =
+        "Fdust" + std::to_string(n + 1) + "_out";
+
+    SetUserOutputVariableName(2 + 2*n, name_in.c_str());
+    SetUserOutputVariableName(3 + 2*n, name_out.c_str());
+  }
+}
+
+
+void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin) {
+
+  // Numerical flux is not available at the initial output.
+  if (pmy_mesh->ncycle == 0) {
+    user_out_var.ZeroClear();
+    return;
+  }
+
+  for (int k = ks; k <= ke; ++k) {
+    for (int j = js; j <= je; ++j) {
+      for (int i = is; i <= ie; ++i) {
+
+        // Gas: inner and outer radial faces
+        user_out_var(0, k, j, i) =
+            phydro->flux[X1DIR](IDN, k, j, i);
+
+        user_out_var(1, k, j, i) =
+            phydro->flux[X1DIR](IDN, k, j, i+1);
+
+        // Dust: inner and outer radial faces
+        for (int n = 0; n < NDUSTFLUIDS; ++n) {
+
+          const int rho_id = 4*n;
+
+          user_out_var(2 + 2*n, k, j, i) =
+              pdustfluids->df_flux[X1DIR](
+                  rho_id, k, j, i);
+
+          user_out_var(3 + 2*n, k, j, i) =
+              pdustfluids->df_flux[X1DIR](
+                  rho_id, k, j, i+1);
+        }
+      }
+    }
+  }
 }
